@@ -1,17 +1,3 @@
-bl_info = {
-    "name": "HP/LP Bake Export",
-    "author": "You",
-    "version": (1, 0, 0),
-    "blender": (5, 3, 0),
-    "location": "View3D > Sidebar (N) > Bake Export",
-    "description": (
-        "One-click FBX export of the 'HP' and 'LP' collections next to the "
-        "current .blend file, using a saved FBX export preset. Built for "
-        "quick bake tests."
-    ),
-    "category": "Import-Export",
-}
-
 import ast
 import bpy
 import os
