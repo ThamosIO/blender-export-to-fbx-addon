@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "hp_lp_bake_export"
-version = "1.0.0"
+version = "1.1.0"
 name = "HP/LP Bake Export"
 tagline = "One-click FBX export of HP/LP collections for bake tests"
 maintainer = "Thomas <3d@traimond.mozmail.com>"

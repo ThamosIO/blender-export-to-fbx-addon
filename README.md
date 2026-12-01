@@ -1,38 +1,29 @@
 # HP/LP Bake Export
 
-A small Blender extension that adds one-click FBX export buttons for your
-`HP` and `LP` collections, reusing a saved FBX export preset. Built to avoid
-manually re-exporting high/low poly meshes before every bake test.
+This is a small add-on that’s very catered to my workflow, but hopefully it can be useful to you too.
 
-## Install (Blender 4.2+, including 5.3)
+It allows you to do one-click exports of your high and low poly models to `.fbx`, depending on a selection criteria.
 
-1. Zip the `hp_lp_bake_export/` folder's *contents* (not the folder itself)
-   so `blender_manifest.toml` sits at the root of the zip:
-   ```
-   cd hp_lp_bake_export
-   zip -r ../hp_lp_bake_export.zip .
-   cd ..
-   ```
-   (A pre-built `hp_lp_bake_export.zip` is included for convenience — rebuild
-   it with the command above whenever you edit the source.)
-2. In Blender: Edit > Preferences > Get Extensions > the dropdown arrow (top
-   right) > Install from Disk... and pick `hp_lp_bake_export.zip`.
-   (Or just drag-and-drop the zip onto the Blender window.)
-3. Enable it if it isn't already. In the 3D Viewport, press `N` and open the
-   **Bake Export** tab.
+While making small adjustments to my models, I found it annoying to have to manually export each model every time I wanted to do a test bake. Hence this add-on!
 
-## What it does
+You can change the collection names as well as the criteria used for which objects to include in the export (Visible in viewport, selected objects, etc.).
 
-- **HP / LP collection names, selection mode (Visible in Viewport / All
-  Objects in Collection / All Selected Objects), and the two viewport
-  visibility toggles** all live at the top of the Bake Export panel.
-- **Export HP / Export LP / Export HP + LP** export the matching collection
-  to `<blend file name>_<collection name>.fbx`, next to the current `.blend`
-  file, using the settings saved in your `To SPP export` FBX preset.
-- The `.blend` file must be saved at least once before exporting (the output
-  folder/name is derived from it).
+This is made for Blender 5.3, I haven’t tested it in any other version.
 
-## Bumping the version
+## Install
 
-When you change `hp_lp_bake_export/__init__.py`, bump `version` in
-`hp_lp_bake_export/blender_manifest.toml` too, then re-zip.
+Download the zip folder [here](https://github.com/ThamosIO/blender-export-to-fbx-addon/blob/main/hp_lp_bake_export.zip), then drag and drop it in Blender.
+
+## Usage
+
+Each section will be explained here:
+
+- HP Collection: name of your high-poly collection in your blender file
+- LP Collection: name of your low-poly collection in your blender file
+- Selection criteria: will use this criteria to know which objects to export, similar to the actual export window
+- Viewport visibility: handy toggles to hide the HP or LP from the viewport
+- Export HP: export only the high poly model
+- Export LP: export only the low poly model
+- Export HP + LP: export both models
+
+![Add-on screenshot](./docs/hplp_bake_export_addon.PNG)

@@ -1,5 +1,6 @@
 import ast
 import bpy
+import datetime
 import os
 
 # Name of the FBX export preset to reuse (exactly as it appears in the
@@ -33,16 +34,29 @@ class HPLPBakeExportPreferences(bpy.types.AddonPreferences):
         ),
         default='VISIBLE',
     )
+    use_timestamp: bpy.props.BoolProperty(
+        name="Add Timestamp",
+        description=(
+            "Prefix exported filenames with a timestamp. When exporting HP "
+            "and LP together, both files get the same timestamp"
+        ),
+        default=False,
+    )
 
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "hp_collection_name")
         layout.prop(self, "lp_collection_name")
         layout.prop(self, "selection_mode")
+        layout.prop(self, "use_timestamp")
 
 
 def get_prefs(context):
     return context.preferences.addons[__name__].preferences
+
+
+def make_timestamp():
+    return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
 def find_preset_filepath(preset_name):
@@ -127,8 +141,9 @@ def get_export_objects(collection, view_layer, selection_mode):
         return [obj for obj in all_objects if obj.visible_get(view_layer=view_layer)]
 
 
-def export_collection(context, collection_name, selection_mode):
+def export_collection(context, collection_name, selection_mode, timestamp=None):
     """Export objects of `collection_name` to <blend_name>_<collection_name>.fbx
+    (or <timestamp>_<blend_name>_<collection_name>.fbx if timestamp is given)
     in the same folder as the current .blend file, using the saved FBX preset.
     Which objects are included is controlled by selection_mode
     ('VISIBLE', 'ALL' or 'SELECTED').
@@ -171,7 +186,11 @@ def export_collection(context, collection_name, selection_mode):
 
     directory = os.path.dirname(blend_filepath)
     blend_name = os.path.splitext(os.path.basename(blend_filepath))[0]
-    export_path = os.path.join(directory, f"{blend_name}_{collection_name}.fbx")
+    if timestamp:
+        filename = f"{timestamp}_{blend_name}_{collection_name}.fbx"
+    else:
+        filename = f"{blend_name}_{collection_name}.fbx"
+    export_path = os.path.join(directory, filename)
 
     kwargs = load_preset_kwargs(PRESET_NAME)
     if kwargs is None:
@@ -197,7 +216,8 @@ class EXPORT_OT_bake_hp(bpy.types.Operator):
 
     def execute(self, context):
         prefs = get_prefs(context)
-        ok, msg = export_collection(context, prefs.hp_collection_name, prefs.selection_mode)
+        timestamp = make_timestamp() if prefs.use_timestamp else None
+        ok, msg = export_collection(context, prefs.hp_collection_name, prefs.selection_mode, timestamp)
         self.report({'INFO'} if ok else {'ERROR'}, msg)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
@@ -209,7 +229,8 @@ class EXPORT_OT_bake_lp(bpy.types.Operator):
 
     def execute(self, context):
         prefs = get_prefs(context)
-        ok, msg = export_collection(context, prefs.lp_collection_name, prefs.selection_mode)
+        timestamp = make_timestamp() if prefs.use_timestamp else None
+        ok, msg = export_collection(context, prefs.lp_collection_name, prefs.selection_mode, timestamp)
         self.report({'INFO'} if ok else {'ERROR'}, msg)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
@@ -221,9 +242,11 @@ class EXPORT_OT_bake_both(bpy.types.Operator):
 
     def execute(self, context):
         prefs = get_prefs(context)
+        # Generated once so HP and LP share the same timestamp.
+        timestamp = make_timestamp() if prefs.use_timestamp else None
         any_fail = False
         for name in (prefs.hp_collection_name, prefs.lp_collection_name):
-            ok, msg = export_collection(context, name, prefs.selection_mode)
+            ok, msg = export_collection(context, name, prefs.selection_mode, timestamp)
             self.report({'INFO'} if ok else {'ERROR'}, msg)
             any_fail = any_fail or not ok
         return {'CANCELLED'} if any_fail else {'FINISHED'}
@@ -241,9 +264,18 @@ class VIEW3D_PT_bake_export(bpy.types.Panel):
         prefs = get_prefs(context)
 
         col = layout.column(align=True)
-        col.prop(prefs, "hp_collection_name")
-        col.prop(prefs, "lp_collection_name")
+        col.label(text="HP Collection")
+        col.prop(prefs, "hp_collection_name", text="")
+        col.separator()
+        col.label(text="LP Collection")
+        col.prop(prefs, "lp_collection_name", text="")
+        layout.separator()
+
+        layout.label(text="Selection Criteria")
         layout.prop(prefs, "selection_mode", text="")
+        layout.separator()
+
+        layout.prop(prefs, "use_timestamp")
         layout.separator()
 
         box = layout.box()
@@ -253,13 +285,19 @@ class VIEW3D_PT_bake_export(bpy.types.Panel):
 
         hp_layer_collection = find_layer_collection(view_layer.layer_collection, prefs.hp_collection_name)
         if hp_layer_collection is not None:
-            row.prop(hp_layer_collection, "hide_viewport", text="HP", toggle=True, invert_checkbox=True)
+            row.prop(
+                hp_layer_collection, "hide_viewport", text="HP", toggle=True, invert_checkbox=True,
+                icon='HIDE_ON' if hp_layer_collection.hide_viewport else 'HIDE_OFF',
+            )
         else:
             row.label(text="HP: not found")
 
         lp_layer_collection = find_layer_collection(view_layer.layer_collection, prefs.lp_collection_name)
         if lp_layer_collection is not None:
-            row.prop(lp_layer_collection, "hide_viewport", text="LP", toggle=True, invert_checkbox=True)
+            row.prop(
+                lp_layer_collection, "hide_viewport", text="LP", toggle=True, invert_checkbox=True,
+                icon='HIDE_ON' if lp_layer_collection.hide_viewport else 'HIDE_OFF',
+            )
         else:
             row.label(text="LP: not found")
         layout.separator()
