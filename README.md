@@ -20,6 +20,7 @@ Each section will be explained here:
 
 - HP Collection: name of your high-poly collection in your blender file
 - LP Collection: name of your low-poly collection in your blender file
+- FBX Preset: which FBX export preset to use. A default preset ships with the add-on, so it works even if you don't have one of your own saved — any preset you've saved yourself (File > Export > FBX > preset dropdown) shows up here too
 - Selection criteria: will use this criteria to know which objects to export, similar to the actual export window
 - Viewport visibility: handy toggles to hide the HP or LP from the viewport
 - Export HP: export only the high poly model

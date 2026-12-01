@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "hp_lp_bake_export"
-version = "1.1.0"
+version = "1.2.0"
 name = "HP/LP Bake Export"
 tagline = "One-click FBX export of HP/LP collections for bake tests"
 maintainer = "Thomas <3d@traimond.mozmail.com>"
@@ -16,4 +16,4 @@ license = [
 ]
 
 [permissions]
-files = "Reads your saved FBX export preset file and writes the exported .fbx files next to your .blend file"
+files = "Reads FBX export presets (bundled with the add-on or saved in your own Blender) and writes the exported .fbx files next to your .blend file"

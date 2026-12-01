@@ -3,12 +3,62 @@ import bpy
 import datetime
 import os
 
-# Name of the FBX export preset to reuse (exactly as it appears in the
-# File > Export > FBX preset dropdown).
-PRESET_NAME = "To SPP export"
-
 # Preset sub-directory used by Blender for FBX export operator presets.
 PRESET_SUBDIR = "operator/export_scene.fbx"
+
+# Presets shipped inside the add-on itself, so it works out of the box even
+# for people who don't have a matching preset saved in their own Blender.
+BUNDLED_PRESETS_DIR = os.path.join(os.path.dirname(__file__), "presets")
+
+
+def list_presets_in(directory, source_label):
+    """List (filepath, label) pairs for every .py preset file in `directory`."""
+    result = []
+    if os.path.isdir(directory):
+        for fname in sorted(os.listdir(directory)):
+            if fname.endswith(".py"):
+                filepath = os.path.join(directory, fname)
+                result.append((filepath, f"{bpy.path.display_name(fname)} ({source_label})"))
+    return result
+
+
+def list_bundled_presets():
+    return list_presets_in(BUNDLED_PRESETS_DIR, "Bundled")
+
+
+def list_user_presets():
+    result = []
+    for preset_dir in bpy.utils.preset_paths(PRESET_SUBDIR):
+        result.extend(list_presets_in(preset_dir, "Your Presets"))
+    return result
+
+
+# Dynamic EnumProperty items callbacks must return a list that stays alive
+# long enough for Blender's UI to read it; reusing/mutating one module-level
+# list (instead of returning a fresh list each call) avoids it being garbage
+# collected out from under Blender.
+_preset_enum_cache = []
+
+
+def get_preset_enum_items(self, context):
+    items = [
+        (filepath, label, filepath)
+        for filepath, label in list_bundled_presets() + list_user_presets()
+    ]
+    if not items:
+        items = [("", "No FBX export presets found", "")]
+    _preset_enum_cache[:] = items
+    return _preset_enum_cache
+
+
+def resolve_preset_filepath(prefs):
+    """Return the currently configured preset's filepath, falling back to the
+    first bundled preset if nothing valid is selected (e.g. on first run)."""
+    filepath = prefs.preset_filepath
+    if filepath and os.path.isfile(filepath):
+        return filepath
+    bundled = list_bundled_presets()
+    return bundled[0][0] if bundled else None
 
 
 class HPLPBakeExportPreferences(bpy.types.AddonPreferences):
@@ -42,11 +92,17 @@ class HPLPBakeExportPreferences(bpy.types.AddonPreferences):
         ),
         default=False,
     )
+    preset_filepath: bpy.props.EnumProperty(
+        name="FBX Preset",
+        description="FBX export preset to use for all exports",
+        items=get_preset_enum_items,
+    )
 
     def draw(self, context):
         layout = self.layout
         layout.prop(self, "hp_collection_name")
         layout.prop(self, "lp_collection_name")
+        layout.prop(self, "preset_filepath")
         layout.prop(self, "selection_mode")
         layout.prop(self, "use_timestamp")
 
@@ -59,27 +115,7 @@ def make_timestamp():
     return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
-def find_preset_filepath(preset_name):
-    """Locate the .py preset file whose displayed name matches preset_name.
-
-    Blender stores presets on disk using a sanitized filename (spaces/
-    punctuation replaced, lowercased) and reconstructs the name you see in
-    the UI via bpy.path.display_name(). We search using that same function
-    so this matches whatever is shown in the preset dropdown, regardless of
-    the actual filename on disk.
-    """
-    for preset_dir in bpy.utils.preset_paths(PRESET_SUBDIR):
-        if not os.path.isdir(preset_dir):
-            continue
-        for fname in os.listdir(preset_dir):
-            if not fname.endswith(".py"):
-                continue
-            if bpy.path.display_name(fname) == preset_name:
-                return os.path.join(preset_dir, fname)
-    return None
-
-
-def load_preset_kwargs(preset_name):
+def load_preset_kwargs(filepath):
     """Read a preset file and capture the operator properties it sets, without
     executing the file.
 
@@ -95,8 +131,7 @@ def load_preset_kwargs(preset_name):
     object. Instead we parse the file's AST and pull out only the top-level
     `op.<attr> = <value>` assignments, evaluating each value in isolation.
     """
-    filepath = find_preset_filepath(preset_name)
-    if filepath is None:
+    if not filepath or not os.path.isfile(filepath):
         return None
 
     with open(filepath, "r", encoding="utf-8") as f:
@@ -141,12 +176,12 @@ def get_export_objects(collection, view_layer, selection_mode):
         return [obj for obj in all_objects if obj.visible_get(view_layer=view_layer)]
 
 
-def export_collection(context, collection_name, selection_mode, timestamp=None):
+def export_collection(context, collection_name, selection_mode, preset_filepath, timestamp=None):
     """Export objects of `collection_name` to <blend_name>_<collection_name>.fbx
     (or <timestamp>_<blend_name>_<collection_name>.fbx if timestamp is given)
-    in the same folder as the current .blend file, using the saved FBX preset.
-    Which objects are included is controlled by selection_mode
-    ('VISIBLE', 'ALL' or 'SELECTED').
+    in the same folder as the current .blend file, using the FBX preset at
+    preset_filepath. Which objects are included is controlled by
+    selection_mode ('VISIBLE', 'ALL' or 'SELECTED').
 
     Returns (ok: bool, message: str).
     """
@@ -158,31 +193,19 @@ def export_collection(context, collection_name, selection_mode, timestamp=None):
     if collection is None:
         return False, f"Collection '{collection_name}' was not found in this file."
 
-    # "Select" the collection: make it the active collection in the view layer.
     view_layer = context.view_layer
-    layer_collection = find_layer_collection(view_layer.layer_collection, collection_name)
-    if layer_collection is not None:
-        view_layer.active_layer_collection = layer_collection
 
-    # Gather objects *before* touching the current selection below, since
-    # 'SELECTED' mode depends on the selection as it stands right now.
+    # Sanity-check before exporting so we can give a clear error instead of a
+    # silently empty FBX file.
     objects = get_export_objects(collection, view_layer, selection_mode)
     if not objects:
         return False, f"No objects to export found in collection '{collection_name}' (mode: {selection_mode})."
 
-    # If something is in Edit/Pose/Sculpt mode, selection ops below would be
-    # unreliable (and so can the FBX exporter), so drop back to Object Mode.
+    # If something is in Edit/Pose/Sculpt mode, the exporter can read stale
+    # mesh data, so drop back to Object Mode first.
     active = view_layer.objects.active
     if active is not None and active.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
-
-    # Deselect/select directly via the data API instead of bpy.ops.object.select_all,
-    # since that operator's poll() can fail depending on the calling context.
-    for obj in view_layer.objects:
-        obj.select_set(False)
-    for obj in objects:
-        obj.select_set(True)
-    view_layer.objects.active = objects[0]
 
     directory = os.path.dirname(blend_filepath)
     blend_name = os.path.splitext(os.path.basename(blend_filepath))[0]
@@ -192,17 +215,22 @@ def export_collection(context, collection_name, selection_mode, timestamp=None):
         filename = f"{blend_name}_{collection_name}.fbx"
     export_path = os.path.join(directory, filename)
 
-    kwargs = load_preset_kwargs(PRESET_NAME)
+    kwargs = load_preset_kwargs(preset_filepath)
     if kwargs is None:
-        return False, (
-            f"FBX export preset '{PRESET_NAME}' was not found. "
-            "Save it once from File > Export > FBX (preset dropdown) and try again."
-        )
+        return False, f"FBX export preset could not be loaded ('{preset_filepath}')."
 
-    # Force export of exactly the objects we just selected, regardless of
-    # what the preset itself stored for these two options.
-    kwargs["use_active_collection"] = False
-    kwargs["use_selection"] = True
+    # These "Limit to" filters combine (logical AND) in the FBX exporter, the
+    # same way they do in the regular export dialog. `collection` lets us
+    # name the source collection directly instead of needing it to be the
+    # active collection in the Outliner, and use_visible/use_selection layer
+    # exactly one more filter on top, matching selection_mode:
+    #   VISIBLE  -> named collection AND visible
+    #   SELECTED -> named collection AND selected
+    #   ALL      -> named collection only
+    kwargs["use_active_collection"] = True
+    kwargs["collection"] = collection_name
+    kwargs["use_visible"] = (selection_mode == 'VISIBLE')
+    kwargs["use_selection"] = (selection_mode == 'SELECTED')
     kwargs["filepath"] = export_path
 
     bpy.ops.export_scene.fbx(**kwargs)
@@ -216,8 +244,11 @@ class EXPORT_OT_bake_hp(bpy.types.Operator):
 
     def execute(self, context):
         prefs = get_prefs(context)
+        preset_filepath = resolve_preset_filepath(prefs)
         timestamp = make_timestamp() if prefs.use_timestamp else None
-        ok, msg = export_collection(context, prefs.hp_collection_name, prefs.selection_mode, timestamp)
+        ok, msg = export_collection(
+            context, prefs.hp_collection_name, prefs.selection_mode, preset_filepath, timestamp
+        )
         self.report({'INFO'} if ok else {'ERROR'}, msg)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
@@ -229,8 +260,11 @@ class EXPORT_OT_bake_lp(bpy.types.Operator):
 
     def execute(self, context):
         prefs = get_prefs(context)
+        preset_filepath = resolve_preset_filepath(prefs)
         timestamp = make_timestamp() if prefs.use_timestamp else None
-        ok, msg = export_collection(context, prefs.lp_collection_name, prefs.selection_mode, timestamp)
+        ok, msg = export_collection(
+            context, prefs.lp_collection_name, prefs.selection_mode, preset_filepath, timestamp
+        )
         self.report({'INFO'} if ok else {'ERROR'}, msg)
         return {'FINISHED'} if ok else {'CANCELLED'}
 
@@ -242,11 +276,12 @@ class EXPORT_OT_bake_both(bpy.types.Operator):
 
     def execute(self, context):
         prefs = get_prefs(context)
+        preset_filepath = resolve_preset_filepath(prefs)
         # Generated once so HP and LP share the same timestamp.
         timestamp = make_timestamp() if prefs.use_timestamp else None
         any_fail = False
         for name in (prefs.hp_collection_name, prefs.lp_collection_name):
-            ok, msg = export_collection(context, name, prefs.selection_mode, timestamp)
+            ok, msg = export_collection(context, name, prefs.selection_mode, preset_filepath, timestamp)
             self.report({'INFO'} if ok else {'ERROR'}, msg)
             any_fail = any_fail or not ok
         return {'CANCELLED'} if any_fail else {'FINISHED'}
@@ -269,6 +304,10 @@ class VIEW3D_PT_bake_export(bpy.types.Panel):
         col.separator()
         col.label(text="LP Collection")
         col.prop(prefs, "lp_collection_name", text="")
+        layout.separator()
+
+        layout.label(text="FBX Preset")
+        layout.prop(prefs, "preset_filepath", text="")
         layout.separator()
 
         layout.label(text="Selection Criteria")
