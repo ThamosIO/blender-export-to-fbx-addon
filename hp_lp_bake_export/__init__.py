@@ -324,19 +324,13 @@ class VIEW3D_PT_bake_export(bpy.types.Panel):
 
         hp_layer_collection = find_layer_collection(view_layer.layer_collection, prefs.hp_collection_name)
         if hp_layer_collection is not None:
-            row.prop(
-                hp_layer_collection, "hide_viewport", text="HP", toggle=True, invert_checkbox=True,
-                icon='HIDE_ON' if hp_layer_collection.hide_viewport else 'HIDE_OFF',
-            )
+            row.prop(hp_layer_collection, "hide_viewport", text="HP", toggle=True)
         else:
             row.label(text="HP: not found")
 
         lp_layer_collection = find_layer_collection(view_layer.layer_collection, prefs.lp_collection_name)
         if lp_layer_collection is not None:
-            row.prop(
-                lp_layer_collection, "hide_viewport", text="LP", toggle=True, invert_checkbox=True,
-                icon='HIDE_ON' if lp_layer_collection.hide_viewport else 'HIDE_OFF',
-            )
+            row.prop(lp_layer_collection, "hide_viewport", text="LP", toggle=True)
         else:
             row.label(text="LP: not found")
         layout.separator()
