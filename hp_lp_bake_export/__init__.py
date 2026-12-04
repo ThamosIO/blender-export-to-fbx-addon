@@ -227,8 +227,13 @@ def export_collection(context, collection_name, selection_mode, preset_filepath,
     #   VISIBLE  -> named collection AND visible
     #   SELECTED -> named collection AND selected
     #   ALL      -> named collection only
-    kwargs["use_active_collection"] = True
+    # use_active_collection MUST be False: the exporter checks it before
+    # `collection` and, when set, exports the Outliner's active collection
+    # instead (often a parent of both HP and LP, so each file got both).
+    kwargs["use_active_collection"] = False
     kwargs["collection"] = collection_name
+    # Batch export would bypass the source-collection filtering entirely.
+    kwargs["batch_mode"] = 'OFF'
     kwargs["use_visible"] = (selection_mode == 'VISIBLE')
     kwargs["use_selection"] = (selection_mode == 'SELECTED')
     kwargs["filepath"] = export_path
